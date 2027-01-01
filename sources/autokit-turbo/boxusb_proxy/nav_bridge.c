@@ -6,6 +6,7 @@
 #define NAV_MEDIA_MAX (16 * 1024)
 
 static CRITICAL_SECTION g_lock;
+static HANDLE g_countdown_wake;
 static NavMailbox g_box;
 static NavBridge g_bridge;
 static BOOL g_carplay;
@@ -49,6 +50,42 @@ static BOOL publish(BOOL claim)
     return written;
 }
 
+static DWORD WINAPI countdown_worker(LPVOID arg)
+{
+    HANDLE wake = (HANDLE)arg;
+    DWORD wait = INFINITE;
+
+    while (WaitForSingleObject(wake, wait) != WAIT_FAILED) {
+        DWORD now;
+        EnterCriticalSection(&g_lock);
+        now = GetTickCount();
+        if (nav_settle_countdown(&g_bridge, now))
+            publish(FALSE);
+        wait = g_bridge.pending_meters < 0 ? INFINITE : NAV_PAIR_MS - (now - g_bridge.pending_at);
+        LeaveCriticalSection(&g_lock);
+    }
+    return 0;
+}
+
+/* The USB proxy is pinned by host_init. Keep one waiter across reconnects. */
+static void start_countdown_worker(void)
+{
+    HANDLE thread;
+    if (g_countdown_wake)
+        return;
+    g_countdown_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (g_countdown_wake) {
+        thread = CreateThread(NULL, 0, countdown_worker, g_countdown_wake, 0, NULL);
+        if (thread) {
+            CloseHandle(thread);
+            return;
+        }
+        CloseHandle(g_countdown_wake);
+        g_countdown_wake = NULL;
+    }
+    OutputDebugStringW(L"AKD cluster nav: countdown waiter unavailable\r\n");
+}
+
 static void reset_session(BOOL carplay)
 {
     g_carplay = carplay;
@@ -69,6 +106,7 @@ void nav_host_up(BOOL up)
         g_extra = (uint8_t)akt_has(self, L"cluster_nav_extra");
         g_progress = (uint8_t)akt_has(self, L"cluster_nav_progress");
         if (nav_mailbox_open(&g_box) && publish(TRUE)) {
+            start_countdown_worker();
             OutputDebugStringW(L"AKD cluster nav: phone publisher ready\r\n");
         } else {
             nav_mailbox_close(&g_box);
@@ -125,6 +163,8 @@ void nav_media_bytes(DWORD pos, const BYTE *bytes, DWORD count, DWORD length)
     }
     nav_update(&g_bridge, &update, GetTickCount());
     publish(FALSE);
+    if (g_bridge.pending_meters >= 0 && g_countdown_wake)
+        SetEvent(g_countdown_wake);
 done:
     LeaveCriticalSection(&g_lock);
 }

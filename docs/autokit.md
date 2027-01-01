@@ -232,24 +232,34 @@ resends that instruction every second and clears it after cancellation,
 disconnect, or 2.5 seconds without guidance updates.
 
 AutoKit accepts a distance and maneuver in the same packet or the observed
-CarPlay split order, with up to 200 ms between packets. A standalone countdown
-does not change the displayed distance because it carries no maneuver ID.
-A complete instruction expires after 15 seconds even if countdown packets
-continue. Roundabouts without an exit angle, generic ramps without a
-direction, and Android Auto guidance are omitted.
+CarPlay split order. It holds a distance-only packet for 200 ms in case a
+maneuver follows. If none arrives, a plausible countdown updates the distance
+and keeps the current arrow. The distance may stay the same or decrease by up
+to 60 m/s plus 20 m of tolerance, based on the time since the previous accepted
+distance and capped at a 2.5-second interval. An increase or a larger drop
+clears the old instruction after the grace period unless a matching maneuver
+arrives. Distance-only packets carry no maneuver ID, so a late or lost
+maneuver can still leave the previous arrow paired with a plausible distance.
+
+An accepted countdown renews the instruction. Without a matched pair or
+accepted countdown for 15 seconds, it expires even if route-status packets
+continue. Roundabouts without an exit angle, generic ramps without a direction,
+and Android Auto guidance are omitted.
 
 #### Offline verification
 
 | Check | Result |
 | --- | --- |
 | Native formatter and serializer | Stock ARM routines agreed on 104 scenarios per image, including range boundaries, metric/imperial modes, both repeater byte orders, and route start/clear. |
-| Publisher and instruction handling | Host tests covered fragmented USB packets past the diagnostic preview, same-packet and split instructions, rejection of unmatched/unsupported turns, cancellation, disconnect, and freshness. |
+| Publisher and instruction handling | Host tests covered fragmented USB packets past the diagnostic preview, same-packet and split instructions, countdown timing and plausibility, rejection of unmatched/unsupported turns, cancellation, disconnect, and freshness. |
 | WinCE extension | CEGCC builds succeeded. ARM emulation with both firmware images checked redirection of the ten expected imports, no redirection on a mismatched slot, factory takeover, periodic redraw, and release. OS calls and vehicle output were stubbed. |
 | Installer | The generated manifest contained the plugin, FlashExtensions value, AutoKit marker, and revert actions. The packaged DLLs matched the ARM build outputs. |
 | Head unit and cluster | No in-car test yet. Plugin loading, display transport, cluster rendering, and Google Maps route metadata still need confirmation. |
 
 The host and ARM emulation results are from local probes. The WinCE builds
 and installer layout can be reproduced with the repository scripts.
+The [countdown regression test](../sources/autokit-turbo/common/tests/cluster_nav_countdown.c)
+can be compiled on a host with `common/cluster_nav.c` and `common/cluster_nav_json.c`.
 
 To rebuild just the two WinCE DLLs with CEGCC on `PATH`:
 

@@ -1,6 +1,9 @@
 #include "cluster_nav.h"
 #include <string.h>
 
+#define COUNTDOWN_MAX_METERS_PER_SECOND 60u
+#define COUNTDOWN_SLACK_METERS 20u
+
 void nav_reset(NavBridge *bridge)
 {
     memset(bridge, 0, sizeof(*bridge));
@@ -31,6 +34,42 @@ static const uint8_t symbols[54][2] = {
     [50] = {0xf0, 0x03}, /* slight right */
 };
 
+static int instruction_fresh(const NavInstruction *instruction, uint32_t now)
+{
+    return instruction->valid && now - instruction->data_at < NAV_DATA_MS
+        && now - instruction->instruction_at < NAV_INSTRUCTION_MS
+        && (!instruction->reroute || now - instruction->reroute_at < NAV_PAIR_MS);
+}
+
+int nav_settle_countdown(NavBridge *bridge, uint32_t now)
+{
+    NavInstruction *instruction = &bridge->instruction;
+    int32_t meters = bridge->pending_meters;
+
+    if (meters < 0 || now - bridge->pending_at < NAV_PAIR_MS)
+        return 0;
+    bridge->pending_meters = -1;
+    if (!instruction->valid)
+        return 0;
+    if (!instruction_fresh(instruction, now)) {
+        instruction->valid = 0;
+    } else {
+        instruction->turn_meters = (uint32_t)meters;
+        instruction->instruction_at = bridge->pending_at;
+    }
+    return 1;
+}
+
+static int plausible_countdown(const NavInstruction *instruction, uint32_t meters, uint32_t now)
+{
+    uint32_t elapsed = now - instruction->instruction_at;
+    if (elapsed > NAV_DATA_MS)
+        elapsed = NAV_DATA_MS;
+    return meters <= instruction->turn_meters &&
+        instruction->turn_meters - meters <= COUNTDOWN_SLACK_METERS +
+            elapsed * COUNTDOWN_MAX_METERS_PER_SECOND / 1000;
+}
+
 void nav_update(NavBridge *bridge, const NavUpdate *update, uint32_t now)
 {
     NavInstruction *instruction = &bridge->instruction;
@@ -41,9 +80,9 @@ void nav_update(NavBridge *bridge, const NavUpdate *update, uint32_t now)
         bridge->stopped = 1;
         return;
     }
-    if (instruction->valid && (now - instruction->data_at >= NAV_DATA_MS
-            || now - instruction->instruction_at >= NAV_INSTRUCTION_MS
-            || (instruction->reroute && now - instruction->reroute_at >= NAV_PAIR_MS)))
+    if (update->maneuver < 0)
+        nav_settle_countdown(bridge, now);
+    if (!instruction_fresh(instruction, now))
         instruction->valid = 0;
     if (update->status == 1)
         bridge->stopped = 0;
@@ -63,8 +102,10 @@ void nav_update(NavBridge *bridge, const NavUpdate *update, uint32_t now)
         if (update->turn_meters >= 0) {
             bridge->pending_meters = update->turn_meters;
             bridge->pending_at = now;
-            /* An increasing distance can indicate a new turn or a reroute. */
-            if (!instruction->reroute && (uint32_t)update->turn_meters > instruction->turn_meters) {
+            /* Keep this candidate for pairing, but don't apply an implausible
+               countdown by itself, even if another distance arrives first. */
+            if (instruction->valid && !instruction->reroute
+                    && !plausible_countdown(instruction, (uint32_t)update->turn_meters, now)) {
                 instruction->reroute = 1;
                 instruction->reroute_at = now;
             }
@@ -73,7 +114,7 @@ void nav_update(NavBridge *bridge, const NavUpdate *update, uint32_t now)
     }
 
     meters = update->turn_meters;
-    if (meters < 0 && now - bridge->pending_at <= NAV_PAIR_MS)
+    if (meters < 0 && now - bridge->pending_at < NAV_PAIR_MS)
         meters = bridge->pending_meters;
     bridge->pending_meters = -1;
     instruction->valid = 0;
@@ -96,9 +137,7 @@ enum NavAction nav_refresh(NavOwnership *owner, const NavInstruction *instructio
         owner->phone_owned = 0;
         return NAV_KEEP;
     }
-    if (!instruction->valid || now - instruction->data_at >= NAV_DATA_MS
-            || (instruction->reroute && now - instruction->reroute_at >= NAV_PAIR_MS)
-            || now - instruction->instruction_at >= NAV_INSTRUCTION_MS) {
+    if (!instruction_fresh(instruction, now)) {
         int was_owned = owner->phone_owned;
         owner->phone_owned = 0;
         return was_owned ? NAV_CLEAR : NAV_KEEP;

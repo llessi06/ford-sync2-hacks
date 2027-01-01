@@ -1,0 +1,98 @@
+#include "cluster_nav.h"
+#include <assert.h>
+
+static void receive(NavBridge *bridge, const char *json, uint32_t now)
+{
+    NavUpdate update;
+    assert(nav_parse(json, &update));
+    nav_update(bridge, &update, now);
+}
+
+static void start_right(NavBridge *bridge, uint32_t now)
+{
+    nav_reset(bridge);
+    receive(bridge, "{\"NaviManeuverType\":2,\"NaviRemainDistance\":240}", now);
+    assert(bridge->instruction.valid);
+}
+
+static void countdown_and_pair(void)
+{
+    NavBridge bridge;
+    NavOwnership owner = {0};
+    start_right(&bridge, 0);
+    owner.factory_idle = 1;
+    assert(nav_refresh(&owner, &bridge.instruction, 0) == NAV_DRAW);
+    receive(&bridge, "{\"NaviRemainDistance\":220}", 500);
+    assert(!nav_settle_countdown(&bridge, 699));
+    assert(bridge.instruction.turn_meters == 240);
+    assert(nav_settle_countdown(&bridge, 700));
+    assert(bridge.instruction.turn_meters == 220 && bridge.instruction.direction == 0xc0);
+    assert(nav_refresh(&owner, &bridge.instruction, 700) == NAV_DRAW);
+
+    receive(&bridge, "{\"NaviRemainDistance\":700}", 1000);
+    assert(!nav_settle_countdown(&bridge, 1100));
+    assert(bridge.instruction.turn_meters == 220);
+    receive(&bridge, "{\"NaviManeuverType\":1}", 1199);
+    assert(bridge.instruction.valid && bridge.instruction.turn_meters == 700);
+    assert(bridge.instruction.direction == 0x40);
+    assert(!nav_settle_countdown(&bridge, 1200));
+}
+
+static void unmatched_and_implausible(void)
+{
+    NavBridge bridge;
+    start_right(&bridge, 0);
+    receive(&bridge, "{\"NaviRemainDistance\":239}", 100);
+    assert(nav_settle_countdown(&bridge, 300));
+    receive(&bridge, "{\"NaviManeuverType\":1}", 301);
+    assert(!bridge.instruction.valid); /* A late turn cannot reuse the consumed distance. */
+
+    start_right(&bridge, 0);
+    receive(&bridge, "{\"NaviRemainDistance\":241}", 100);
+    assert(nav_settle_countdown(&bridge, 300));
+    assert(!bridge.instruction.valid);
+
+    start_right(&bridge, 0);
+    receive(&bridge, "{\"NaviRemainDistance\":18}", 100);
+    receive(&bridge, "{\"NaviRemainDistance\":227}", 180);
+    assert(nav_settle_countdown(&bridge, 380));
+    assert(!bridge.instruction.valid); /* A subsequent small change can't undo a suspected reroute. */
+
+    start_right(&bridge, 0);
+    receive(&bridge, "{\"NaviRemainDistance\":220}", 100);
+    receive(&bridge, "{\"NaviStatus\":0}", 200);
+    assert(!nav_settle_countdown(&bridge, 300) && !bridge.instruction.valid);
+}
+
+static void expiry(void)
+{
+    NavBridge bridge;
+    unsigned now;
+    start_right(&bridge, 0);
+    for (now = 1000; now <= 16000; now += 1000) {
+        receive(&bridge, "{\"NaviRemainDistance\":240}", now);
+        assert(nav_settle_countdown(&bridge, now + 200));
+        assert(bridge.instruction.valid);
+    }
+    receive(&bridge, "{\"NaviRemainDistance\":235}", 18500);
+    assert(!nav_settle_countdown(&bridge, 18700) && !bridge.instruction.valid);
+
+    start_right(&bridge, 0);
+    for (now = 1000; now < 15000; now += 1000)
+        receive(&bridge, "{\"NaviStatus\":1}", now);
+    receive(&bridge, "{\"NaviRemainDistance\":239}", 14900);
+    assert(nav_settle_countdown(&bridge, 15100) && !bridge.instruction.valid);
+
+    start_right(&bridge, UINT32_MAX - 500);
+    receive(&bridge, "{\"NaviRemainDistance\":230}", UINT32_MAX - 100);
+    assert(!nav_settle_countdown(&bridge, 98));
+    assert(nav_settle_countdown(&bridge, 99) && bridge.instruction.valid);
+}
+
+int main(void)
+{
+    countdown_and_pair();
+    unmatched_and_implausible();
+    expiry();
+    return 0;
+}
