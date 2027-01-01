@@ -153,13 +153,30 @@ and [Ford says AppLink does not support MyFord Touch](https://www.ford.com/suppo
 
 #### Factory repeater interface
 
-Offline inspection of [Ford's European SYNC 2 3.8 update](https://ivsu.binaries.ford.com/swparts/Gen2v38build15128updatepackageEULangpack1Rev2.zip)
-(`EA5T-14D544-AD`, build 15128) and [the European 3.10 candidate identified
-here](https://github.com/Theralley/ford-sync-2-carplay/blob/main/docs/CLOCK-FIRMWARE-ANALYSIS-2026-11-16.md#identity-and-integrity)
-(`EA5T-14D544-BA`, build 16180, with a matching core image SHA-256) shows that
-the stock `NavPlugin.dll` calls `Navigation_Repeater_Interface` exports in
-`VNISending.dll`. The addresses below are relative to the module image base
-and match in both samples.
+**Source for the cluster communication:** the stock Ford SYNC 2 navigation
+code, inspected offline in two European firmware images:
+
+- [Ford's official 3.8 EU Langpack 1 update](https://ivsu.binaries.ford.com/swparts/Gen2v38build15128updatepackageEULangpack1Rev2.zip),
+  `EA5T-14D544-AD`, build 15128. The inspected core was
+  `synciimax.syncii.Retail_Product.sec` (SHA-256
+  `1897610722b4fca22f7b0ebd2f4b532e17bf1146f7bb0b22dff009bc45faee7c`).
+- [The 3.10 EU Langpack 2 candidate identified in this firmware analysis](https://github.com/Theralley/ford-sync-2-carplay/blob/main/docs/CLOCK-FIRMWARE-ANALYSIS-2026-11-16.md#identity-and-integrity),
+  `EA5T-14D544-BA`, build 16180. The inspected core was
+  `EA5T-14D544-BA.sec` (SHA-256
+  `e7603abf483036a7836901c8f9656ab28e716bc39162e6b10542be71a2e6faff`).
+  The linked report identifies the image; the repeater findings came from
+  inspecting and emulating its DLLs locally.
+
+`NavPlugin.dll` is the source for the factory call order, maneuver pairs,
+distance formatting, and idle clear. `VNISending.dll` provides the
+`Navigation_Repeater_Interface` exports and serializes their arguments.
+The [repeater import list](../sources/autokit-turbo/vni_proxy/repeater.inc)
+records the inspected export names and `NavPlugin` import slots. The bridge
+calls Ford's original exports on the head unit. The CarlinKit protocol
+reference documents the phone-to-AutoKit input only.
+
+The addresses below are relative to the module image base and match in both
+samples.
 
 | Factory output | Observed in the firmware |
 | --- | --- |
@@ -168,13 +185,13 @@ and match in both samples.
 | Distance to destination | `DistanceToDestination_St` (`0xD044`) writes internal signal `0x02000178` and unit signal `0x02000177`. This is separate from the distance to the turn. |
 | Next street | `StreetName_St` (`0x8090`, wide-string overload) sends a DisplayTP payload starting with `0x20`. The caller also has separate current-street and destination exports. |
 
-The DisplayTP calls pass `0xC0` to `VNILib.dll`'s `VNI_SendDisplayTP`, which
-passes the endpoint and payload to the VNI General service. These are native
-interface findings; they do not establish the on-wire framing on a 2016
-Focus. In particular, the `0x2EE` status frame reported on [a SYNC 3 Focus
-RS](https://www.focusrs.org/threads/how-to-display-navi-guidance-from-waze-on-ipc.128362/post-2370799)
-is evidence for the display's active state; it does not locate the maneuver
-payload on the Focus's CAN bus.
+The stock DisplayTP path is `VNISending.dll` → `VNILib.dll`'s
+`VNI_SendDisplayTP` → the VNI General service. `0xC0` is the endpoint passed
+to that API. The bridge relies on the stock transport and does not send CAN
+frames itself. No 2016 Focus cluster bus capture was used, so the final
+on-wire framing and cluster behavior remain unverified. The
+[`0x2EE` report for a SYNC 3 Focus RS](https://www.focusrs.org/threads/how-to-display-navi-guidance-from-waze-on-ipc.128362/post-2370799)
+was background only and did not supply the maneuver format.
 
 The stock ARM distance formatter and repeater serializer were exercised
 offline with the OS calls and vehicle output stubbed. Both builds agreed on
