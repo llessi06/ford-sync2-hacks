@@ -122,6 +122,7 @@ static void draw_phone(const NavInstruction *phone)
 {
     WCHAR street[NAV_STREET_UNITS], name[NAV_DEST_UNITS];
     BYTE regime, progress, unit, direction = phone->direction, shape = phone->shape;
+    BYTE count = shape != 0;
     WORD distance = nav_turn_value(phone, &regime, &progress);
 
     memcpy(street, phone->street, sizeof(street));
@@ -129,7 +130,8 @@ static void draw_phone(const NavInstruction *phone)
     street[NAV_STREET_UNITS - 1] = name[NAV_DEST_UNITS - 1] = 0;
     stock_route_active(1);
     stock_waypoints_active(1);
-    stock_symbol_info(regime, !phone->progress_view, distance, progress, 1, &direction, &shape);
+    /* A zero-count payload carries distance and progress but no turn arrow. */
+    stock_symbol_info(regime, !phone->progress_view, distance, progress, count, &direction, &shape);
     stock_street_w(0, street);
     if (phone->destination_meters >= 0) {
         DWORD value = nav_distance_value((DWORD)phone->destination_meters, phone->imperial, phone->extra, &unit);

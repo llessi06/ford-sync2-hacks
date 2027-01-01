@@ -97,6 +97,9 @@ and connect the iPhone. With the vehicle parked:
    a complete instruction is still fresh.
 4. Repeat with Google Maps on CarPlay. Its route data on this adapter is still
    unconfirmed.
+5. On a route that includes a roundabout, check that the previous arrow gives
+   way to `Roundabout - Exit 2` (or the matching exit number) and a distance
+   countdown. Check that the normal arrow returns for the next turn.
 
 To revert, untick the cluster unit and apply the update. That removes its
 AutoKit marker and its `S2HNav.dll` FlashExtensions registration, and the next
@@ -146,7 +149,7 @@ Both Apple Maps and Google Maps have delivered semantic directions in a
 Apple Maps is the first test for the CPC200-CCPA because the adapter's public
 USB captures used it. Those captures show partial updates: a new distance can
 arrive before its maneuver. Stock firmware also omits exact roundabout exit
-angles. The bridge leaves out directions it cannot map.
+angles.
 [Apple distinguishes this metadata path
 from cluster video](https://developer.apple.com/videos/play/wwdc2019/252/),
 and [Ford says AppLink does not support MyFord Touch](https://www.ford.com/support/how-tos/sync/applink/).
@@ -234,24 +237,35 @@ disconnect, or 2.5 seconds without guidance updates.
 AutoKit accepts a distance and maneuver in the same packet or the observed
 CarPlay split order. It holds a distance-only packet for 200 ms in case a
 maneuver follows. If none arrives, a plausible countdown updates the distance
-and keeps the current arrow. The distance may stay the same or decrease by up
-to 60 m/s plus 20 m of tolerance, based on the time since the previous accepted
-distance and capped at a 2.5-second interval. An increase or a larger drop
-clears the old instruction after the grace period unless a matching maneuver
-arrives. Distance-only packets carry no maneuver ID, so a late or lost
-maneuver can still leave the previous arrow paired with a plausible distance.
+and keeps the current arrow or roundabout label. The distance may stay the
+same or decrease by up to 60 m/s plus 20 m of tolerance, based on the time
+since the previous accepted distance and capped at a 2.5-second interval.
+An increase or a larger drop clears the old instruction after the grace
+period unless a matching maneuver arrives. Distance-only packets carry no
+maneuver ID, so a late or lost maneuver can still leave the previous
+instruction paired with a plausible distance.
 
 An accepted countdown renews the instruction. Without a matched pair or
 accepted countdown for 15 seconds, it expires even if route-status packets
-continue. Roundabouts without an exit angle, generic ramps without a direction,
-and Android Auto guidance are omitted.
+continue. Generic ramps without a direction and Android Auto guidance are
+omitted.
+
+For roundabouts, the stock adapter gives an exit number without usable geometry.
+The bridge sends `Roundabout - Exit N` through the next-street text field and
+keeps the normal distance countdown. It takes the number from
+`NaviRoundaboutExit` or the numbered CarPlay maneuver type; a generic
+roundabout with no usable number shows `Roundabout`. The symbol message
+contains zero arrow pairs. Whether the Focus cluster clears the old arrow
+and displays the text and distance together still needs an in-car check.
+Update both `libBoxUSB.dll` and `S2HNav.dll` via the installer so the
+publisher and reader use the same mailbox version.
 
 #### Offline verification
 
 | Check | Result |
 | --- | --- |
-| Native formatter and serializer | Stock ARM routines agreed on 104 scenarios per image, including range boundaries, metric/imperial modes, both repeater byte orders, and route start/clear. |
-| Publisher and instruction handling | Host tests covered fragmented USB packets past the diagnostic preview, same-packet and split instructions, countdown timing and plausibility, rejection of unmatched/unsupported turns, cancellation, disconnect, and freshness. |
+| Native formatter and serializer | Stock ARM routines agreed on 104 scenarios per image, including range boundaries, metric/imperial modes, both repeater byte orders, and route start/clear. Both images also serialized `Roundabout - Exit 19` in the street field and a changing turn distance with zero arrow pairs, then restored a regular arrow for the next turn. |
+| Publisher and instruction handling | Host tests covered fragmented USB packets past the diagnostic preview, same-packet and split instructions, countdown timing and plausibility, roundabout label selection, rejection of unmatched/unsupported turns, cancellation, disconnect, and freshness. |
 | WinCE extension | CEGCC builds succeeded. ARM emulation with both firmware images checked redirection of the ten expected imports, no redirection on a mismatched slot, factory takeover, periodic redraw, and release. OS calls and vehicle output were stubbed. |
 | Installer | The generated manifest contained the plugin, FlashExtensions value, AutoKit marker, and revert actions. The packaged DLLs matched the ARM build outputs. |
 | Head unit and cluster | No in-car test yet. Plugin loading, display transport, cluster rendering, and Google Maps route metadata still need confirmation. |

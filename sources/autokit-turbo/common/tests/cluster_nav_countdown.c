@@ -89,10 +89,55 @@ static void expiry(void)
     assert(nav_settle_countdown(&bridge, 99) && bridge.instruction.valid);
 }
 
+static void expect_street(const NavInstruction *instruction, const char *label)
+{
+    unsigned n = 0;
+    while (*label) {
+        assert(n < NAV_STREET_UNITS - 1);
+        assert(instruction->street[n++] == (uint16_t)*label++);
+    }
+    assert(!instruction->street[n]);
+}
+
+static void roundabout(void)
+{
+    NavBridge bridge;
+    NavInstruction *instruction = &bridge.instruction;
+    start_right(&bridge, 0);
+    receive(&bridge, "{\"NaviRemainDistance\":65}", 1200);
+    receive(&bridge, "{\"NaviRoadName\":\"W Main St\",\"NaviRoadName\":\"W Main St\","
+            "\"NaviOrderType\":16,\"NaviRoundaboutExit\":2,\"NaviManeuverType\":29}", 1230);
+    assert(instruction->valid && !instruction->shape && !instruction->direction);
+    assert(instruction->turn_meters == 65);
+    expect_street(instruction, "Roundabout - Exit 2");
+    receive(&bridge, "{\"NaviRemainDistance\":47}", 2200);
+    assert(nav_settle_countdown(&bridge, 2400));
+    assert(instruction->turn_meters == 47 && !instruction->shape);
+    expect_street(instruction, "Roundabout - Exit 2");
+
+    receive(&bridge, "{\"NaviManeuverType\":2,\"NaviRemainDistance\":240,\"NaviRoundaboutExit\":0,"
+            "\"NaviRoadName\":\"Main Street\"}", 2600);
+    assert(instruction->valid && instruction->shape == 3 && instruction->direction == 0xc0);
+    expect_street(instruction, "Main Street");
+
+    receive(&bridge, "{\"NaviManeuverType\":46,\"NaviRemainDistance\":300}", 3000);
+    assert(instruction->valid && !instruction->shape);
+    expect_street(instruction, "Roundabout - Exit 19");
+    receive(&bridge, "{\"NaviRoundaboutExit\":12,\"NaviRemainDistance\":205}", 4000);
+    assert(instruction->valid && !instruction->shape);
+    expect_street(instruction, "Roundabout - Exit 12");
+    receive(&bridge, "{\"NaviManeuverType\":6,\"NaviRoundaboutExit\":20,\"NaviRemainDistance\":300}", 5000);
+    assert(instruction->valid && !instruction->shape);
+    expect_street(instruction, "Roundabout");
+    receive(&bridge, "{\"NaviManeuverType\":8,\"NaviRemainDistance\":300}", 6000);
+    assert(!instruction->valid);
+}
+
 int main(void)
 {
     countdown_and_pair();
     unmatched_and_implausible();
     expiry();
+    roundabout();
     return 0;
 }

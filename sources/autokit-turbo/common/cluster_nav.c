@@ -34,6 +34,25 @@ static const uint8_t symbols[54][2] = {
     [50] = {0xf0, 0x03}, /* slight right */
 };
 
+#define ROUNDABOUT_FIRST_EXIT 28
+#define ROUNDABOUT_LAST_EXIT 46
+#define ROUNDABOUT_EXIT_MAX (ROUNDABOUT_LAST_EXIT - ROUNDABOUT_FIRST_EXIT + 1)
+
+static void roundabout_label(uint16_t *street, int32_t exit)
+{
+    const char *label = exit ? "Roundabout - Exit " : "Roundabout";
+    unsigned n = 0;
+
+    /* The longest label, "Roundabout - Exit 19", fits the 20-character field. */
+    memset(street, 0, NAV_STREET_UNITS * sizeof(*street));
+    while (*label)
+        street[n++] = (uint16_t)*label++;
+    if (exit >= 10)
+        street[n++] = (uint16_t)('0' + exit / 10);
+    if (exit)
+        street[n] = (uint16_t)('0' + exit % 10);
+}
+
 static int instruction_fresh(const NavInstruction *instruction, uint32_t now)
 {
     return instruction->valid && now - instruction->data_at < NAV_DATA_MS
@@ -73,6 +92,13 @@ static int plausible_countdown(const NavInstruction *instruction, uint32_t meter
 void nav_update(NavBridge *bridge, const NavUpdate *update, uint32_t now)
 {
     NavInstruction *instruction = &bridge->instruction;
+    int32_t maneuver = update->maneuver;
+    int32_t exit = update->roundabout_exit;
+    int numbered_roundabout = maneuver >= ROUNDABOUT_FIRST_EXIT && maneuver <= ROUNDABOUT_LAST_EXIT;
+    int has_exit = exit >= 1 && exit <= ROUNDABOUT_EXIT_MAX;
+    int roundabout = numbered_roundabout || maneuver == 6 || maneuver == 7 || maneuver == 19
+        || (maneuver < 0 && has_exit);
+    int has_maneuver = maneuver >= 0 || roundabout;
     int32_t meters;
 
     if (update->status == 0 || update->status == 2) {
@@ -80,7 +106,7 @@ void nav_update(NavBridge *bridge, const NavUpdate *update, uint32_t now)
         bridge->stopped = 1;
         return;
     }
-    if (update->maneuver < 0)
+    if (!has_maneuver)
         nav_settle_countdown(bridge, now);
     if (!instruction_fresh(instruction, now))
         instruction->valid = 0;
@@ -96,9 +122,9 @@ void nav_update(NavBridge *bridge, const NavUpdate *update, uint32_t now)
     if (update->has_destination)
         memcpy(instruction->destination, update->destination, sizeof(instruction->destination));
 
-    if (update->status == 1 || update->turn_meters >= 0 || update->maneuver >= 0)
+    if (update->status == 1 || update->turn_meters >= 0 || has_maneuver)
         instruction->data_at = now;
-    if (update->maneuver < 0) {
+    if (!has_maneuver) {
         if (update->turn_meters >= 0) {
             bridge->pending_meters = update->turn_meters;
             bridge->pending_at = now;
@@ -118,14 +144,22 @@ void nav_update(NavBridge *bridge, const NavUpdate *update, uint32_t now)
         meters = bridge->pending_meters;
     bridge->pending_meters = -1;
     instruction->valid = 0;
-    if (meters < 0 || (unsigned)update->maneuver >= sizeof(symbols) / sizeof(*symbols)
-            || !symbols[update->maneuver][1])
+    if (meters < 0)
         return;
 
+    if (roundabout) {
+        if (!has_exit)
+            exit = numbered_roundabout ? maneuver - ROUNDABOUT_FIRST_EXIT + 1 : 0;
+        instruction->direction = instruction->shape = 0;
+        roundabout_label(instruction->street, exit);
+    } else {
+        if ((unsigned)maneuver >= sizeof(symbols) / sizeof(*symbols) || !symbols[maneuver][1])
+            return;
+        instruction->direction = symbols[maneuver][0];
+        instruction->shape = symbols[maneuver][1];
+        memcpy(instruction->street, update->street, sizeof(instruction->street));
+    }
     instruction->turn_meters = (uint32_t)meters;
-    instruction->direction = symbols[update->maneuver][0];
-    instruction->shape = symbols[update->maneuver][1];
-    memcpy(instruction->street, update->street, sizeof(instruction->street));
     instruction->instruction_at = now;
     instruction->reroute = 0;
     instruction->valid = 1;

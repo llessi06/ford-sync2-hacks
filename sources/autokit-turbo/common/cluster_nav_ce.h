@@ -29,10 +29,11 @@ static __inline void nav_mailbox_close(NavMailbox *box)
 
 static __inline BOOL nav_mailbox_open(NavMailbox *box)
 {
+    /* v2 adds text-only instructions; a v1 reader always sends an arrow. */
     box->mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0,
-                                      sizeof(NavShared), L"AKTurbo/ClusterNav.v1");
-    box->mutex = CreateMutexW(NULL, FALSE, L"AKTurbo/ClusterNavLock.v1");
-    box->changed = CreateEventW(NULL, FALSE, FALSE, L"AKTurbo/ClusterNavChanged.v1");
+                                      sizeof(NavShared), L"AKTurbo/ClusterNav.v2");
+    box->mutex = CreateMutexW(NULL, FALSE, L"AKTurbo/ClusterNavLock.v2");
+    box->changed = CreateEventW(NULL, FALSE, FALSE, L"AKTurbo/ClusterNavChanged.v2");
     if (box->mapping && box->mutex && box->changed)
         box->shared = MapViewOfFile(box->mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(NavShared));
     if (box->shared)

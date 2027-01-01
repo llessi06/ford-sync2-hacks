@@ -205,6 +205,7 @@ int nav_parse(const char *json, NavUpdate *update)
     memset(update, 0, sizeof(*update));
     update->status = update->maneuver = update->turn_meters = -1;
     update->destination_meters = update->eta_seconds = -1;
+    update->roundabout_exit = -1;
     if (!take(&json, '{'))
         return 0;
     if (!take(&json, '}')) {
@@ -218,6 +219,8 @@ int nav_parse(const char *json, NavUpdate *update)
                 value = &update->status;
             else if (key_is(key, "NaviManeuverType"))
                 value = &update->maneuver;
+            else if (key_is(key, "NaviRoundaboutExit"))
+                value = &update->roundabout_exit;
             else if (key_is(key, "NaviRemainDistance"))
                 value = &update->turn_meters;
             else if (key_is(key, "NaviDistanceToDestination"))

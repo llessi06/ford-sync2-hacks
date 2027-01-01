@@ -17,11 +17,13 @@ typedef struct {
     uint32_t turn_meters;
     int32_t destination_meters, eta_seconds; /* -1 until supplied */
     uint16_t street[NAV_STREET_UNITS], destination[NAV_DEST_UNITS];
-    uint8_t direction, shape, imperial, extra, progress_view;
+    uint8_t direction, shape; /* shape 0: text and distance without an arrow */
+    uint8_t imperial, extra, progress_view;
 } NavInstruction;
 
 typedef struct {
     int32_t status, maneuver, turn_meters, destination_meters, eta_seconds;
+    int32_t roundabout_exit;
     uint16_t street[NAV_STREET_UNITS], destination[NAV_DEST_UNITS];
     int has_destination;
 } NavUpdate;
