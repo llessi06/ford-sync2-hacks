@@ -1,7 +1,9 @@
 /* Factory navigation repeater arbiter. */
 #include "akt_files.h"
 #include "cluster_nav_ce.h"
-#ifndef VNI_EXTENSION
+#ifdef VNI_EXTENSION
+#include "cluster_nav_startup.h"
+#else
 #include "vni_exports.h"
 #endif
 
@@ -21,6 +23,7 @@ FARPROC vni_targets[VNI_EXPORT_COUNT];
 static HMODULE g_self, g_real;
 /* One lock for every stock repeater call and the worker's entire redraw. */
 static CRITICAL_SECTION g_output;
+static BOOL g_output_ready;
 static NavMailbox g_box;
 static NavInstruction g_phone;
 static NavOwnership g_owner;
@@ -67,12 +70,14 @@ BOOL WINAPI DllMain(HANDLE inst, DWORD reason, LPVOID reserved)
 #ifndef VNI_EXTENSION
         if (!load_original((HMODULE)inst))
             return FALSE;
+        InitializeCriticalSection(&g_output);
+        g_output_ready = TRUE;
 #endif
         g_self = (HMODULE)inst;
-        InitializeCriticalSection(&g_output);
     } else if (reason == DLL_PROCESS_DETACH && g_self) {
         /* Once the worker starts this DLL stays loaded until process exit. */
-        DeleteCriticalSection(&g_output);
+        if (g_output_ready)
+            DeleteCriticalSection(&g_output);
         if (g_real)
             FreeLibrary(g_real);
     }
@@ -151,37 +156,53 @@ static void draw_phone(const NavInstruction *phone)
     }
 }
 
-/* Caller holds g_output. Return NAV_CLEAR if this already sent the idle zero. */
-static enum NavAction refresh(void)
+static void clear_phone(void)
 {
-    enum NavAction action;
+    stock_route_active(0);
+    stock_street_w(0, L"");
+    stock_destination_info_w(0, 0, 0, 0, L"");
+}
+
+static void read_phone(void)
+{
     if (nav_mailbox_lock(&g_box, 0)) {
         g_phone = g_box.shared->instruction;
         g_box.shared->reader = GetCurrentProcessId();
         g_box.shared->read_at = GetTickCount();
         ReleaseMutex(g_box.mutex);
     }
+}
+
+/* Caller holds g_output. Return NAV_CLEAR if this already sent the idle zero. */
+static enum NavAction refresh(void)
+{
+    enum NavAction action;
+    read_phone();
     action = nav_refresh(&g_owner, &g_phone, GetTickCount());
-    if (action == NAV_DRAW) {
+    if (action == NAV_DRAW)
         draw_phone(&g_phone);
-    } else if (action == NAV_CLEAR) {
-        stock_route_active(0);
-        stock_street_w(0, L"");
-        stock_destination_info_w(0, 0, 0, 0, L"");
-    }
+    else if (action == NAV_CLEAR)
+        clear_phone();
     return action;
 }
 
 static DWORD WINAPI phone_worker(LPVOID arg)
 {
+    DWORD wait;
     (void)arg;
-    for (;;) {
-        WaitForSingleObject(g_box.changed, 100);
+    while ((wait = WaitForSingleObject(g_box.changed, 100)) == WAIT_OBJECT_0 || wait == WAIT_TIMEOUT) {
         EnterCriticalSection(&g_output);
         if (g_owner.factory_idle)
             refresh();
         LeaveCriticalSection(&g_output);
     }
+    EnterCriticalSection(&g_output);
+    if (g_owner.phone_owned)
+        clear_phone();
+    g_owner.phone_owned = 0;
+    g_worker = FALSE;
+    nav_mailbox_close(&g_box);
+    LeaveCriticalSection(&g_output);
     return 0;
 }
 
@@ -277,41 +298,66 @@ static BOOL redirect_repeater(HMODULE nav)
         return FALSE;
 
     for (i = 0; i < sizeof(hooks) / sizeof(*hooks); ++i) {
-        if (hooks[i].rva && hooks[i].slot != vni_slot_route_active)
+        if (hooks[i].rva)
             InterlockedExchange((LONG *)(base + hooks[i].rva), (LONG)hooks[i].wrapper);
     }
+    if (change_protection && !VirtualProtect(first, span, old_protection, &unused)) {
+        /* Any call that already fetched a wrapper is blocked on g_output. */
+        for (i = 0; i < sizeof(hooks) / sizeof(*hooks); ++i) {
+            if (hooks[i].rva)
+                InterlockedExchange((LONG *)(base + hooks[i].rva), (LONG)vni_targets[hooks[i].slot]);
+        }
+        VirtualProtect(first, span, old_protection, &unused);
+        OutputDebugStringW(L"AKD cluster nav: IAT protection restore failed; redirects rolled back\r\n");
+        return FALSE;
+    }
     g_worker = TRUE;
-    InterlockedExchange((LONG *)(base + 0xA62D8), (LONG)vni_wrap_route_active);
-    if (change_protection && !VirtualProtect(first, span, old_protection, &unused))
-        OutputDebugStringW(L"AKD cluster nav: could not restore NavPlugin IAT page protection\r\n");
     return TRUE;
+}
+
+static BOOL wait_for_trial(void)
+{
+    DWORD wait;
+
+    /* A complete phone instruction and a live desktop keep the hooks out of boot. */
+    do {
+        read_phone();
+        if (nav_instruction_fresh(&g_phone, GetTickCount()) && FindWindowW(L"DESKTOP", NULL))
+            return TRUE;
+        wait = WaitForSingleObject(g_box.changed, 1000);
+    } while (wait == WAIT_OBJECT_0 || wait == WAIT_TIMEOUT);
+    return FALSE;
 }
 
 static DWORD WINAPI extension_worker(LPVOID arg)
 {
-    HMODULE nav = NULL;
-    unsigned i;
-    BOOL installed = FALSE;
+    HMODULE nav;
+    BOOL disarmed, installed = FALSE;
     (void)arg;
-    /* FlashExtensions enumerates independent plugins in registry order. */
-    for (i = 0; i < 100; ++i) {
-        nav = GetModuleHandleW(L"NavPlugin.dll");
-        if (nav)
-            break;
-        Sleep(100);
+    if (!nav_mailbox_open(&g_box) || !wait_for_trial())
+        goto failed;
+
+    /* The trial must be disarmed on disk before touching factory code in memory. */
+    if (nav_disable_startup(NAV_TRIAL_PLUGIN, &disarmed) != ERROR_SUCCESS || !disarmed) {
+        OutputDebugStringW(L"AKD cluster nav: trial could not disarm; factory navigation untouched\r\n");
+        goto failed;
     }
-    if (nav && load_original(g_self) && nav_mailbox_open(&g_box)) {
+    nav = GetModuleHandleW(L"NavPlugin.dll");
+    if (nav && load_original(g_self)) {
+        InitializeCriticalSection(&g_output);
+        g_output_ready = TRUE;
         EnterCriticalSection(&g_output);
         installed = redirect_repeater(nav);
         LeaveCriticalSection(&g_output);
     }
-    if (!installed) {
-        nav_mailbox_close(&g_box);
-        OutputDebugStringW(L"AKD cluster nav: stock navigation imports unavailable or layout changed\r\n");
-        return 0;
+    if (installed) {
+        OutputDebugStringW(L"AKD cluster nav: repeater arbiter ready for this boot\r\n");
+        return phone_worker(NULL);
     }
-    OutputDebugStringW(L"AKD cluster nav: repeater arbiter ready\r\n");
-    return phone_worker(NULL);
+    OutputDebugStringW(L"AKD cluster nav: stock navigation imports unavailable or layout changed\r\n");
+failed:
+    nav_mailbox_close(&g_box);
+    return 0;
 }
 
 /* Desktop asks each FlashExtensions DLL for a UI object. Stay resident for
@@ -327,13 +373,14 @@ __declspec(dllexport) void *InitPlugin(void *flash, void *context)
     if (InterlockedExchange(&started, 1))
         return NULL;
     pin = pin_self();
-    if (pin) {
+    if (pin == g_self) {
         worker = CreateThread(NULL, 0, extension_worker, NULL, 0, NULL);
         if (worker)
             CloseHandle(worker);
         else
             FreeLibrary(pin);
-    }
+    } else if (pin)
+        FreeLibrary(pin);
     return NULL;
 }
 #endif

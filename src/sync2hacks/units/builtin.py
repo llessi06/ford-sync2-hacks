@@ -199,24 +199,31 @@ autokit = register(Unit(
 
 
 FLASH_EXTENSIONS = r"SOFTWARE\Ford\Sync\FlashExtensions"
-CLUSTER_NAV_PLUGIN = "S2HNav.dll"
+CLUSTER_NAV_PLUGIN = "S2HNavTrial.dll"
+CLUSTER_NAV_LEGACY_PLUGIN = "S2HNav.dll"
 
 cluster_nav = register(Unit(
     name="cluster_nav",
     title="CarPlay directions in the cluster (experimental)",
     description=(
-        "European SYNC 2 3.8/3.10 with working factory cluster navigation. "
+        "One-session trial on European SYNC 2 3.8/3.10 with working factory cluster navigation. "
         "Requires a CCPA adapter that sends CarPlay route metadata."
     ),
     default=False,
     depends=("autokit",),
     reboot=True,
     actions=(
+        RegistryDelete(key=FLASH_EXTENSIONS, name=CLUSTER_NAV_LEGACY_PLUGIN),
         Copy(src="cluster_nav/" + CLUSTER_NAV_PLUGIN, dst="/windows/" + CLUSTER_NAV_PLUGIN),
         Registry(key=FLASH_EXTENSIONS, name=CLUSTER_NAV_PLUGIN, value=1),
         WriteFile(path=AK + "cluster_nav", content="enabled\n"),
     ),
-    revert_extra=(RemoveFile(path="/windows/" + CLUSTER_NAV_PLUGIN + ".new"),),
+    revert_extra=(
+        RegistryDelete(key=FLASH_EXTENSIONS, name=CLUSTER_NAV_LEGACY_PLUGIN),
+        RemoveFile(path="/windows/" + CLUSTER_NAV_LEGACY_PLUGIN),
+        RemoveFile(path="/windows/" + CLUSTER_NAV_LEGACY_PLUGIN + ".new"),
+        RemoveFile(path="/windows/" + CLUSTER_NAV_PLUGIN + ".new"),
+    ),
 ))
 
 

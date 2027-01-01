@@ -3,6 +3,7 @@
  */
 #include <windows.h>
 #include "../shim_core/shim_core.h"
+#include "cluster_nav_startup.h"
 
 typedef struct {
     DWORD dwSize, dwFlags, dwMaxMessages, cbMaxMessage;
@@ -64,13 +65,27 @@ static BOOL hand_off(const WCHAR *dir, const WCHAR *args)
     return TRUE;
 }
 
-static void mark_done(const WCHAR *dir, const WCHAR *name)
+static BOOL mark_done(const WCHAR *dir, const WCHAR *name)
 {
     WCHAR s[MAX_PATH], done[MAX_PATH];
     _snwprintf(s, MAX_PATH, L"%s\\%s", dir, name);
     _snwprintf(done, MAX_PATH, L"%s\\%s.done", dir, name);
     DeleteFileW(done);
-    MoveFileW(s, done);
+    return MoveFileW(s, done);
+}
+
+static BOOL disable_cluster_nav(const WCHAR *dir)
+{
+    BOOL trial_changed, legacy_changed;
+    LONG trial = nav_disable_startup(NAV_TRIAL_PLUGIN, &trial_changed);
+    LONG legacy = nav_disable_startup(NAV_LEGACY_PLUGIN, &legacy_changed);
+
+    if (trial != ERROR_SUCCESS || legacy != ERROR_SUCCESS)
+        return FALSE;
+    /* Don't reboot repeatedly if the USB stick cannot be written. */
+    if (mark_done(dir, L"cluster-nav-off") || trial_changed || legacy_changed)
+        shim_reboot();
+    return TRUE;
 }
 
 static void open_tc(void)
@@ -176,6 +191,7 @@ int WINAPI WinMain(HINSTANCE a, HINSTANCE b, LPWSTR c, int d)
 {
     WCHAR dir[MAX_PATH];
     HANDLE t;
+    BOOL cluster_nav_disabled = FALSE;
     (void)a; (void)b; (void)c; (void)d;
     if (shim_uninstall_pending())
         shim_finish();
@@ -190,7 +206,13 @@ int WINAPI WinMain(HINSTANCE a, HINSTANCE b, LPWSTR c, int d)
             CloseHandle(t);
     }
     for (;;) {
-        if (find_on_stick(L"rescue", dir)) {
+        BOOL cluster_nav_off = find_on_stick(L"cluster-nav-off", dir);
+        if (!cluster_nav_off)
+            cluster_nav_disabled = FALSE;
+        if (cluster_nav_off) {
+            if (!cluster_nav_disabled)
+                cluster_nav_disabled = disable_cluster_nav(dir);
+        } else if (find_on_stick(L"rescue", dir)) {
             int n = shim_restore_services(L"rescue stick");
             mark_done(dir, L"rescue");
             if (n)

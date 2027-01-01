@@ -46,6 +46,7 @@ int nav_parse(const char *json, NavUpdate *update);
 void nav_reset(NavBridge *bridge);
 void nav_update(NavBridge *bridge, const NavUpdate *update, uint32_t now);
 int nav_settle_countdown(NavBridge *bridge, uint32_t now);
+int nav_instruction_fresh(const NavInstruction *instruction, uint32_t now);
 enum NavAction nav_refresh(NavOwnership *owner, const NavInstruction *instruction, uint32_t now);
 uint32_t nav_distance_value(uint32_t meters, int imperial, int extra, uint8_t *unit);
 uint16_t nav_turn_value(const NavInstruction *instruction, uint8_t *regime, uint8_t *progress);

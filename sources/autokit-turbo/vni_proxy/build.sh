@@ -5,8 +5,8 @@ if [ "$#" -eq 1 ] && [ "$1" = --extension ]; then
     cd "$(dirname "$0")"
     arm-mingw32ce-gcc -O2 -march=armv4t -Wall -Wextra -I../common -DVNI_EXTENSION \
         -shared -static-libgcc -Wl,--major-subsystem-version,6 vni_proxy.c ../common/cluster_nav.c \
-        -o S2HNav.dll
-    arm-mingw32ce-strip S2HNav.dll
+        -o S2HNavTrial.dll
+    arm-mingw32ce-strip S2HNavTrial.dll
     exit
 fi
 

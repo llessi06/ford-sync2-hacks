@@ -77,7 +77,7 @@ cp $AKT/akpre/akpre.exe            "$AT"/
 cp $AKT/boxusb_proxy/libBoxUSB.dll "$AT"/
 
 mkdir -p $APPS/cluster_nav
-cp $AKT/vni_proxy/S2HNav.dll $APPS/cluster_nav/
+cp $AKT/vni_proxy/S2HNavTrial.dll $APPS/cluster_nav/
 
 echo "==== patching autokit stock binaries ===="
 python3 $AKT/patch/patch_autokit.py $VEN/autokit-stock/AutoKit.exe     "$AT"/AutoKit.exe

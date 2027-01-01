@@ -53,7 +53,7 @@ static void roundabout_label(uint16_t *street, int32_t exit)
         street[n] = (uint16_t)('0' + exit % 10);
 }
 
-static int instruction_fresh(const NavInstruction *instruction, uint32_t now)
+int nav_instruction_fresh(const NavInstruction *instruction, uint32_t now)
 {
     return instruction->valid && now - instruction->data_at < NAV_DATA_MS
         && now - instruction->instruction_at < NAV_INSTRUCTION_MS
@@ -70,7 +70,7 @@ int nav_settle_countdown(NavBridge *bridge, uint32_t now)
     bridge->pending_meters = -1;
     if (!instruction->valid)
         return 0;
-    if (!instruction_fresh(instruction, now)) {
+    if (!nav_instruction_fresh(instruction, now)) {
         instruction->valid = 0;
     } else {
         instruction->turn_meters = (uint32_t)meters;
@@ -108,7 +108,7 @@ void nav_update(NavBridge *bridge, const NavUpdate *update, uint32_t now)
     }
     if (!has_maneuver)
         nav_settle_countdown(bridge, now);
-    if (!instruction_fresh(instruction, now))
+    if (!nav_instruction_fresh(instruction, now))
         instruction->valid = 0;
     if (update->status == 1)
         bridge->stopped = 0;
@@ -171,7 +171,7 @@ enum NavAction nav_refresh(NavOwnership *owner, const NavInstruction *instructio
         owner->phone_owned = 0;
         return NAV_KEEP;
     }
-    if (!instruction_fresh(instruction, now)) {
+    if (!nav_instruction_fresh(instruction, now)) {
         int was_owned = owner->phone_owned;
         owner->phone_owned = 0;
         return was_owned ? NAV_CLEAR : NAV_KEEP;

@@ -73,20 +73,23 @@ From the repository root, with the [normal build requirements](../README.md#buil
 
 ```sh
 bash build.sh
-python sync2hacks.py build --skip-installer -i cluster_nav
+python sync2hacks.py build --skip-installer
 ```
 
 This makes an update stick for a head unit with sync2hacks already installed.
 The package contains the updated `libBoxUSB.dll` under
-`stick/sync2hacks/payload/autokit/Sync2Hacks/AutoKit/` and `S2HNav.dll` under
+`stick/sync2hacks/payload/autokit/Sync2Hacks/AutoKit/` and `S2HNavTrial.dll` under
 `stick/sync2hacks/payload/cluster_nav/`. It does not need a copy of Ford's
 firmware DLLs.
 
-Copy the contents of `stick/` to a FAT32 USB stick, then open
+Keep the CarlinKit unplugged while installing. Copy the contents of `stick/`
+to a FAT32 USB stick, then open
 **Apps → Install Applications / Updates** on SYNC. Select **CarPlay directions
 in the cluster (experimental)**, keep the units you already use selected,
-and apply. After the head unit reboots, power-cycle the adapter, open Car Auto,
-and connect the iPhone. With the vehicle parked:
+and apply. Back up any custom AutoKit files first if the update will reinstall
+AutoKit; that unit replaces its own folder. After SYNC finishes rebooting,
+first check that the normal home screen and Ford navigation work. Then plug
+in the adapter, open Car Auto, and connect the iPhone. With the vehicle parked:
 
 1. Start a short Apple Maps route with a simple left or right turn. Compare the
    cluster arrow and distance to the main CarPlay display.
@@ -101,11 +104,27 @@ and connect the iPhone. With the vehicle parked:
    way to `Roundabout - Exit 2` (or the matching exit number) and a distance
    countdown. Check that the normal arrow returns for the next turn.
 
-To revert, untick the cluster unit and apply the update. That removes its
-AutoKit marker and its `S2HNav.dll` FlashExtensions registration, and the next
-boot uses the unmodified stock import table. The adapter can retain its
-`DashboardInfo` setting; use the [procedure below](#carplay-cluster-diagnostics)
-if you want to restore the previous bitmask.
+#### Trial and recovery
+
+The trial waits for the SYNC desktop and a fresh, complete phone instruction.
+It then disables its own startup entry and flushes the registry before
+redirecting any imports in memory. If it cannot commit that change, it leaves
+factory navigation alone. Once the trial runs, the next boot uses the stock
+repeater. To arm another trial, apply the update with the cluster unit
+unticked, then select and apply it again. Unticking also removes its AutoKit
+marker. Use this build in place of older, always-loaded `S2HNav.dll` builds.
+
+For recovery without the SYNC menus, prepare a separate FAT32 stick with an
+empty file named `sync2hacks/cluster-nav-off` (no extension). After this
+update's `sync2hacks_svc.exe` is installed, that service handles the file
+without waiting for the desktop: it disables both cluster plugin startup
+entries, renames the marker to `cluster-nav-off.done`, and requests a reboot.
+Unplug the CarlinKit and insert that recovery stick if the desktop fails to
+come up. This recovery requires the head unit to boot far enough to run the
+service and mount the USB stick. It does not restore unrelated services.
+
+The adapter can retain its `DashboardInfo` setting; use the
+[procedure below](#carplay-cluster-diagnostics) to restore the previous bitmask.
 
 #### CarPlay cluster diagnostics
 
@@ -129,7 +148,8 @@ if you want to restore the previous bitmask.
 | `requested DashboardInfo=5` | AutoKit sent the request; this alone does not establish that the adapter supports it. |
 | `first NaviJSON (MediaData subtype 200)` | The adapter sent navigation JSON. It may still be missing a supported maneuver or its matching distance. |
 | `first complete phone instruction published` | AutoKit put a supported maneuver and matching distance in the shared mailbox. |
-| `repeater arbiter responding` | The arbiter was polling the mailbox while Ford guidance was idle. Vehicle output and cluster rendering still need a separate check. |
+| `repeater arbiter responding` | The trial worker has read the mailbox. This can happen before the first instruction and does not establish that the hooks are active. |
+| `repeater arbiter ready for this boot` | The trial disabled its next startup and installed the in-memory redirects. Vehicle output and cluster rendering still need a separate check. |
 
 The adapter can retain this setting. To restore it, put its previous bitmask
 in `dashboardinfo` (`1` is the documented stock default), reopen the adapter
@@ -217,14 +237,16 @@ clear the phone state on cancellation, disconnect, or stale data.
 #### Repeater ownership
 
 Ford's `VNISending.dll` is a ROM module also used by other Ford features. The
-installer adds `S2HNav.dll` as a Ford FlashExtensions plugin. It checks all ten
-repeater import slots in the loaded `NavPlugin.dll` against the real stock
-targets before redirecting them to the arbiter in the same process. The
+installer registers `S2HNavTrial.dll` as an opt-in FlashExtensions plugin.
+After disarming its startup entry, it checks all ten repeater import slots
+in the loaded `NavPlugin.dll` against the real stock targets before
+redirecting them to the arbiter in the same process. If restoring the
+original page protection fails, the trial rolls back the redirects. The
 installer does not need a repacked ROM module or a copy of Ford's DLL.
 
 [`libBoxUSB.dll`](../sources/autokit-turbo/boxusb_proxy/nav_bridge.c) reads
 USB `MediaData` (`0x2A`, subtype 200) and publishes complete instructions to a
-versioned, mutex-protected mailbox. [`S2HNav.dll`](../sources/autokit-turbo/vni_proxy/vni_proxy.c)
+versioned, mutex-protected mailbox. [`S2HNavTrial.dll`](../sources/autokit-turbo/vni_proxy/vni_proxy.c)
 reads the mailbox in the `NavPlugin` process and serializes phone redraws
 with factory calls through the same stock exports.
 
@@ -257,7 +279,7 @@ keeps the normal distance countdown. It takes the number from
 roundabout with no usable number shows `Roundabout`. The symbol message
 contains zero arrow pairs. Whether the Focus cluster clears the old arrow
 and displays the text and distance together still needs an in-car check.
-Update both `libBoxUSB.dll` and `S2HNav.dll` via the installer so the
+Update both `libBoxUSB.dll` and `S2HNavTrial.dll` via the installer so the
 publisher and reader use the same mailbox version.
 
 #### Offline verification
@@ -266,8 +288,8 @@ publisher and reader use the same mailbox version.
 | --- | --- |
 | Native formatter and serializer | Stock ARM routines agreed on 104 scenarios per image, including range boundaries, metric/imperial modes, both repeater byte orders, and route start/clear. Both images also serialized `Roundabout - Exit 19` in the street field and a changing turn distance with zero arrow pairs, then restored a regular arrow for the next turn. |
 | Publisher and instruction handling | Host tests covered fragmented USB packets past the diagnostic preview, same-packet and split instructions, countdown timing and plausibility, roundabout label selection, rejection of unmatched/unsupported turns, cancellation, disconnect, and freshness. |
-| WinCE extension | CEGCC builds succeeded. ARM emulation with both firmware images checked redirection of the ten expected imports, no redirection on a mismatched slot, factory takeover, periodic redraw, and release. OS calls and vehicle output were stubbed. |
-| Installer | The generated manifest contained the plugin, FlashExtensions value, AutoKit marker, and revert actions. The packaged DLLs matched the ARM build outputs. |
+| Startup and WinCE extension | In both firmware images, emulation checked the Desktop loader's disabled flag and its handling of a missing DLL, missing export, and null UI object. The trial left the imports untouched before the desktop and fresh guidance were ready or if registry persistence failed. It redirected ten matched imports, rolled them back on a page-protection failure, and passed factory takeover, redraw, and release checks. OS calls and vehicle output were stubbed. |
+| Installer and recovery | The manifest leaves the trial off by default, disables legacy startup, and has revert actions for both builds of the plugin. Packaged binaries matched the ARM builds. Host checks covered the recovery action with active or missing entries, denied registry writes, failed flushes, and a read-only USB stick. |
 | Head unit and cluster | No in-car test yet. Plugin loading, display transport, cluster rendering, and Google Maps route metadata still need confirmation. |
 
 The host and ARM emulation results are from local probes. The WinCE builds
