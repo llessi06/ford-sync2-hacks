@@ -30,6 +30,9 @@ sources/autokit-turbo/*/akpre.exe
 sources/autokit-turbo/*/akdebug.exe
 sources/autokit-turbo/*/akdiag.dll
 sources/autokit-turbo/*/libBoxUSB.dll
+sources/autokit-turbo/vni_proxy/.generated/
+sources/autokit-turbo/vni_proxy/VNISending.dll
+sources/autokit-turbo/vni_proxy/S2HNav.dll
 sources/autokit-turbo/*/*.o
 sources/autokit-turbo/*/vpuprobe.exe
 sources/autokit-turbo/*/akstart_emu.exe

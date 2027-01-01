@@ -52,6 +52,200 @@ wipes the folder, so files you added are gone and AutoKit's settings reset.
 | `nofocus`     | marker | Don't take SYNC audio focus; leaves routing to Ford.                                                                  |
 | `nopower`     | marker | Don't run the power-watcher thread.                                                                                   |
 | `nopowerexit` | marker | Don't exit AutoKit on the car's power-down signal.                                                                    |
+| `dashboardinfo` | text | Set the adapter's `DashboardInfo` bitmask (`0`–`7`) after the USB Open handshake. See [CarPlay cluster diagnostics](#carplay-cluster-diagnostics). |
+| `cluster_nav` | marker | Enable the CarPlay cluster publisher. Installed by the `cluster_nav` unit. Requests `DashboardInfo=5` unless overridden by `dashboardinfo`. |
+| `cluster_nav_imperial` | marker | Use the factory imperial distance encoding for phone navigation. Default is metric. |
+| `cluster_nav_extra` | marker | Use Ford's alternate near-distance table in imperial mode. |
+| `cluster_nav_progress` | marker | Use Ford's progress-view distance flags for phone navigation. Default is normal view. |
+
+### CarPlay cluster guidance (experimental)
+
+The `cluster_nav` unit uses the factory navigation repeater to show CarPlay
+turns in the instrument cluster. It is off by default and requires the **Car
+Auto** unit. The target is a 2016 Ford Focus that already shows Ford navigation
+turns in its cluster, with a CarlinKit CPC200-CCPA that sends `NaviJSON`.
+The European 3.8 build 15128 and 3.10 build 16180 were checked offline.
+Leave the working vehicle configuration as it is.
+
+#### Experimental cluster installation
+
+From the repository root, with the [normal build requirements](../README.md#build-requirements):
+
+```sh
+bash build.sh
+python sync2hacks.py build --skip-installer -i cluster_nav
+```
+
+This makes an update stick for a head unit with sync2hacks already installed.
+The package contains the updated `libBoxUSB.dll` under
+`stick/sync2hacks/payload/autokit/Sync2Hacks/AutoKit/` and `S2HNav.dll` under
+`stick/sync2hacks/payload/cluster_nav/`. It does not need a copy of Ford's
+firmware DLLs.
+
+Copy the contents of `stick/` to a FAT32 USB stick, then open
+**Apps → Install Applications / Updates** on SYNC. Select **CarPlay directions
+in the cluster (experimental)**, keep the units you already use selected,
+and apply. After the head unit reboots, power-cycle the adapter, open Car Auto,
+and connect the iPhone. With the vehicle parked:
+
+1. Start a short Apple Maps route with a simple left or right turn. Compare the
+   cluster arrow and distance to the main CarPlay display.
+2. Cancel the route and check that the cluster clears. Start another route,
+   disconnect the phone, and check that it clears again.
+3. While a phone instruction is displayed, start factory guidance. Ford
+   guidance should take over. End it to check that phone guidance resumes if
+   a complete instruction is still fresh.
+4. Repeat with Google Maps on CarPlay. Its route data on this adapter is still
+   unconfirmed.
+
+To revert, untick the cluster unit and apply the update. That removes its
+AutoKit marker and its `S2HNav.dll` FlashExtensions registration, and the next
+boot uses the unmodified stock import table. The adapter can retain its
+`DashboardInfo` setting; use the [procedure below](#carplay-cluster-diagnostics)
+if you want to restore the previous bitmask.
+
+#### CarPlay cluster diagnostics
+
+1. Use AutoKit built from this source with **Debug logging ON** enabled. The
+   cluster unit requests `DashboardInfo=5` by default (now-playing and route
+   metadata). To run a metadata-only check with the cluster unit off, put `5`
+   in `\Sync2Hacks\AutoKit\dashboardinfo` as plain text. Disconnect the iPhone
+   and power-cycle the adapter so AutoKit can send the setting after Open,
+   before the next phone session. Restarting AutoKit alone can leave a
+   wireless phone session open on the adapter.
+2. With the vehicle parked, start and cancel a short route in Apple Maps on
+   CarPlay. Repeat in Google Maps in a separate adapter session so each run has
+   its own first-message entry. Results depend on the app and adapter firmware.
+3. Use `akdebug.log` to find where guidance stops. USB `MediaData(42)` lines
+   starting with `c8 00 00 00` contain a preview of the navigation JSON,
+   which can include road and destination names.
+
+| Log entry | What it establishes |
+| --- | --- |
+| `usb rx SoftwareVersion(204)` | Identifies the adapter firmware for compatibility reports. |
+| `requested DashboardInfo=5` | AutoKit sent the request; this alone does not establish that the adapter supports it. |
+| `first NaviJSON (MediaData subtype 200)` | The adapter sent navigation JSON. It may still be missing a supported maneuver or its matching distance. |
+| `first complete phone instruction published` | AutoKit put a supported maneuver and matching distance in the shared mailbox. |
+| `repeater arbiter responding` | The arbiter was polling the mailbox while Ford guidance was idle. Vehicle output and cluster rendering still need a separate check. |
+
+The adapter can retain this setting. To restore it, put its previous bitmask
+in `dashboardinfo` (`1` is the documented stock default), reopen the adapter
+with AutoKit to send the value, then remove the file.
+
+See the [CarlinKit navigation metadata reference](https://github.com/lvalen91/CPC200-CCPA_resources/blob/main/documentation/02_Protocol_Reference/usb_protocol.md#media-metadata).
+`DashboardInfo=5` results vary by firmware.
+
+| CPC200-CCPA firmware | Public evidence |
+| --- | --- |
+| A15W `2025.10.15.1127` | [Apple Maps `NaviJSON` captures and protocol notes](https://github.com/lvalen91/CPC200-CCPA_resources/blob/main/documentation/02_Protocol_Reference/usb_protocol.md#media-metadata). This is the best-documented candidate for basic guidance, but SYNC 2 AutoKit compatibility with this exact adapter build has not been verified here. |
+| `2024.01.19.1541CAY` | [One A15W reported no `MediaData`](https://github.com/elwinchia/tesla-pi/blob/main/docs/carlink-protocol-notes.md#result-on-our-firmware-2026-12-12-no-mediadata-at-all), including during Apple Maps guidance. |
+| `2026.07.31.1733` | [One A15W reported no `NaviJSON`](https://github.com/lvalen91/CPC200-CCPA_resources/issues/3) despite receiving now-playing metadata. A [SYNC 2 Mondeo running `2026.07.31.1733CHYW`](https://github.com/Theralley/ford-sync-2-carplay/blob/main/docs/WIRELESS.md) confirmed main-screen CarPlay, without testing cluster metadata. |
+
+Both Apple Maps and Google Maps have delivered semantic directions in a
+[separate SYNC 3.4 integration](https://github.com/eliant-code/sync3-carplay-cluster#tested-on-real-vehicles-not-bench-units).
+Apple Maps is the first test for the CPC200-CCPA because the adapter's public
+USB captures used it. Those captures show partial updates: a new distance can
+arrive before its maneuver. Stock firmware also omits exact roundabout exit
+angles. The bridge leaves out directions it cannot map.
+[Apple distinguishes this metadata path
+from cluster video](https://developer.apple.com/videos/play/wwdc2019/252/),
+and [Ford says AppLink does not support MyFord Touch](https://www.ford.com/support/how-tos/sync/applink/).
+
+#### Factory repeater interface
+
+Offline inspection of [Ford's European SYNC 2 3.8 update](https://ivsu.binaries.ford.com/swparts/Gen2v38build15128updatepackageEULangpack1Rev2.zip)
+(`EA5T-14D544-AD`, build 15128) and [the European 3.10 candidate identified
+here](https://github.com/Theralley/ford-sync-2-carplay/blob/main/docs/CLOCK-FIRMWARE-ANALYSIS-2026-11-16.md#identity-and-integrity)
+(`EA5T-14D544-BA`, build 16180, with a matching core image SHA-256) shows that
+the stock `NavPlugin.dll` calls `Navigation_Repeater_Interface` exports in
+`VNISending.dll`. The addresses below are relative to the module image base
+and match in both samples.
+
+| Factory output | Observed in the firmware |
+| --- | --- |
+| Route state | `RouteActive_St` (`VNISending.dll` `0x7C00`) writes internal signal `0x02000174`. The stock caller sends `1` for active and `0` for inactive. |
+| Turn arrow and distance to the turn | `NavigationSymbolInfo_St` (`0x8200`) builds a DisplayTP payload starting with `0x22`. It packs the flags, a 16-bit display distance in the configured repeater byte order, another scalar byte, and a count followed by direction/symbol byte pairs. The regular-turn branches in `NavPlugin.dll` (`0x7F4AC` and `0x7F68C`) produce pairs `40 03` for left and `C0 03` for right. |
+| Distance to destination | `DistanceToDestination_St` (`0xD044`) writes internal signal `0x02000178` and unit signal `0x02000177`. This is separate from the distance to the turn. |
+| Next street | `StreetName_St` (`0x8090`, wide-string overload) sends a DisplayTP payload starting with `0x20`. The caller also has separate current-street and destination exports. |
+
+The DisplayTP calls pass `0xC0` to `VNILib.dll`'s `VNI_SendDisplayTP`, which
+passes the endpoint and payload to the VNI General service. These are native
+interface findings; they do not establish the on-wire framing on a 2016
+Focus. In particular, the `0x2EE` status frame reported on [a SYNC 3 Focus
+RS](https://www.focusrs.org/threads/how-to-display-navi-guidance-from-waze-on-ipc.128362/post-2370799)
+is evidence for the display's active state; it does not locate the maneuver
+payload on the Focus's CAN bus.
+
+The stock ARM distance formatter and repeater serializer were exercised
+offline with the OS calls and vehicle output stubbed. Both builds agreed on
+104 route scenarios per build across metric/imperial settings, both byte
+orders, range transitions, left/right turns and route start/clear. For example,
+the metric code changes from flag `5` at an input of 949 m to flag `1` at
+950 m in the normal view. Stock direction/shape generation also produced the
+same U-turn, fork, ramp, roundabout and destination pairs on both builds.
+
+The stock `NavPlugin.dll` worker waits up to 3,000 ms per iteration
+(`0x82BAC`) and sends `RouteActive_St(0)` when idle (`0x82B30`); repeated idle
+clears were reproduced offline on both builds. An independent one-shot
+`RouteActive_St(1)` call from AutoKit can therefore be overwritten even when
+Ford navigation has no route. The exported `TuxHandleNavStateUpdate` is a
+return-only stub; the real cluster update is driven by the internal stock
+navigation state handler. A production bridge needs one owner for repeater
+output during phone guidance, must give Ford navigation priority, and must
+clear the phone state on cancellation, disconnect, or stale data.
+
+#### Repeater ownership
+
+Ford's `VNISending.dll` is a ROM module also used by other Ford features. The
+installer adds `S2HNav.dll` as a Ford FlashExtensions plugin. It checks all ten
+repeater import slots in the loaded `NavPlugin.dll` against the real stock
+targets before redirecting them to the arbiter in the same process. The
+installer does not need a repacked ROM module or a copy of Ford's DLL.
+
+[`libBoxUSB.dll`](../sources/autokit-turbo/boxusb_proxy/nav_bridge.c) reads
+USB `MediaData` (`0x2A`, subtype 200) and publishes complete instructions to a
+versioned, mutex-protected mailbox. [`S2HNav.dll`](../sources/autokit-turbo/vni_proxy/vni_proxy.c)
+reads the mailbox in the `NavPlugin` process and serializes phone redraws
+with factory calls through the same stock exports.
+
+The arbiter allows phone output only after observing factory idle, passes
+factory activation immediately at the next serialized call, and suppresses
+factory idle clears while a valid phone instruction owns the display. It
+resends that instruction every second and clears it after cancellation,
+disconnect, or 2.5 seconds without guidance updates.
+
+AutoKit accepts a distance and maneuver in the same packet or the observed
+CarPlay split order, with up to 200 ms between packets. A standalone countdown
+does not change the displayed distance because it carries no maneuver ID.
+A complete instruction expires after 15 seconds even if countdown packets
+continue. Roundabouts without an exit angle, generic ramps without a
+direction, and Android Auto guidance are omitted.
+
+#### Offline verification
+
+| Check | Result |
+| --- | --- |
+| Native formatter and serializer | Stock ARM routines agreed on 104 scenarios per image, including range boundaries, metric/imperial modes, both repeater byte orders, and route start/clear. |
+| Publisher and instruction handling | Host tests covered fragmented USB packets past the diagnostic preview, same-packet and split instructions, rejection of unmatched/unsupported turns, cancellation, disconnect, and freshness. |
+| WinCE extension | CEGCC builds succeeded. ARM emulation with both firmware images checked redirection of the ten expected imports, no redirection on a mismatched slot, factory takeover, periodic redraw, and release. OS calls and vehicle output were stubbed. |
+| Installer | The generated manifest contained the plugin, FlashExtensions value, AutoKit marker, and revert actions. The packaged DLLs matched the ARM build outputs. |
+| Head unit and cluster | No in-car test yet. Plugin loading, display transport, cluster rendering, and Google Maps route metadata still need confirmation. |
+
+The host and ARM emulation results are from local probes. The WinCE builds
+and installer layout can be reproduced with the repository scripts.
+
+To rebuild just the two WinCE DLLs with CEGCC on `PATH`:
+
+```sh
+bash sources/autokit-turbo/boxusb_proxy/build.sh
+bash sources/autokit-turbo/vni_proxy/build.sh --extension
+```
+
+The standalone [`vni_proxy`](../sources/autokit-turbo/vni_proxy) generator
+still builds the 231-export proxy for offline comparison using
+`bash sources/autokit-turbo/vni_proxy/build.sh /path/to/stock/VNISending.dll`.
+The installed extension is built with `--extension` and needs no stock DLL at
+build time.
 
 ### Adapter log
 

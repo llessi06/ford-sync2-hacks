@@ -28,6 +28,7 @@ echo "==== autokit-turbo C sources ===="
 for d in akboost akbtn akstart akvideo pixelgate akpre akdebug akdiag boxusb_proxy; do
     [ -f $AKT/$d/build.sh ] && bash $AKT/$d/build.sh
 done
+bash $AKT/vni_proxy/build.sh --extension
 
 echo "==== laying out apps/ ===="
 rm -rf $APPS
@@ -74,6 +75,9 @@ cp $AKT/akvideo/avutil-54.dll      "$AT"/
 cp $AKT/pixelgate/pixel.dll        "$AT"/
 cp $AKT/akpre/akpre.exe            "$AT"/
 cp $AKT/boxusb_proxy/libBoxUSB.dll "$AT"/
+
+mkdir -p $APPS/cluster_nav
+cp $AKT/vni_proxy/S2HNav.dll $APPS/cluster_nav/
 
 echo "==== patching autokit stock binaries ===="
 python3 $AKT/patch/patch_autokit.py $VEN/autokit-stock/AutoKit.exe     "$AT"/AutoKit.exe

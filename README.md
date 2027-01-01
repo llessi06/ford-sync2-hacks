@@ -60,6 +60,15 @@ The button mappings are as follows:
 
 These mappings are based off a Ford Escape button layout, but may make less sense on other vehicles (or the buttons might be different entirely!). Make an issue or pull request if you have a better mapping for your vehicle, and we'll get a per-car mapping system going.
 
+#### CarPlay directions in the instrument cluster
+
+The optional **CarPlay directions in the cluster (experimental)** unit uses
+SYNC 2's factory navigation repeater and gives Ford navigation priority. It
+requires a cluster that already shows factory directions and a CPC200-CCPA
+adapter that forwards CarPlay route metadata. The bridge was tested offline
+against European SYNC 2 3.8 and 3.10; in-car operation is unverified.
+See the [build, install, diagnostics, and rollback guide](docs/autokit.md#carplay-cluster-guidance-experimental).
+
 #### Logging
 
 With the `debug_logging` unit installed, AutoKit runs under a logger that writes `akdebug.log` to the root of the USB stick plugged in when AutoKit starts. Any USB port works; a stick plugged in after AutoKit started gets the log so far. Without a stick, the background start at boot isn't logged and a start logs to `\Sync2Hacks\AutoKit\`. SYNC's own debug output (the kernel log, HMI warnings included) goes to `s2hklog.log` next to it. Reinstalling without the unit turns logging off.

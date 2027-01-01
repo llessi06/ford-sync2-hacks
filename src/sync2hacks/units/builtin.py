@@ -198,6 +198,28 @@ autokit = register(Unit(
 ))
 
 
+FLASH_EXTENSIONS = r"SOFTWARE\Ford\Sync\FlashExtensions"
+CLUSTER_NAV_PLUGIN = "S2HNav.dll"
+
+cluster_nav = register(Unit(
+    name="cluster_nav",
+    title="CarPlay directions in the cluster (experimental)",
+    description=(
+        "European SYNC 2 3.8/3.10 with working factory cluster navigation. "
+        "Requires a CCPA adapter that sends CarPlay route metadata."
+    ),
+    default=False,
+    depends=("autokit",),
+    reboot=True,
+    actions=(
+        Copy(src="cluster_nav/" + CLUSTER_NAV_PLUGIN, dst="/windows/" + CLUSTER_NAV_PLUGIN),
+        Registry(key=FLASH_EXTENSIONS, name=CLUSTER_NAV_PLUGIN, value=1),
+        WriteFile(path=AK + "cluster_nav", content="enabled\n"),
+    ),
+    revert_extra=(RemoveFile(path="/windows/" + CLUSTER_NAV_PLUGIN + ".new"),),
+))
+
+
 nav_corner_carauto = register(
     Unit(
         name="nav_corner_carauto",
@@ -486,6 +508,7 @@ ENGMODE = r"SOFTWARE\Ford\DataManager\gns\EngineeringMode"
 
 # Default values str8 from the stock registry
 STOCK_REG = (
+    RegistryDelete(key=FLASH_EXTENSIONS, name=CLUSTER_NAV_PLUGIN),
     Registry(key=E911, name="E911Enable", value=0),
     Registry(key=E911, name="ReminderSetting", value=1),
     Registry(key=ENGMODE, name="Enabled", value=0),
@@ -595,6 +618,7 @@ ALL = (
     base_apps_list,
     install_entry,
     autokit,
+    cluster_nav,
     nav_corner_carauto,
     no911_assist,
     phone_dnd_persist,

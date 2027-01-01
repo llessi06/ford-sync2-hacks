@@ -3,6 +3,7 @@
  */
 #include <windows.h>
 #include "akdiag.h"
+#include "nav_bridge.h"
 #include "rxfilter.h"
 
 int WINAPI CeGetThreadPriority(HANDLE);
@@ -321,6 +322,8 @@ static void feed(Parser *p, int dir, BYTE *b, DWORD n)
                 dongle_settings_bytes(p->pos, b, take);
             if (dir == 0 && p->type == 153)
                 dongle_file_bytes(p->pos, b, take, p->len);
+            if (dir == 0 && p->type == 0x2a && rd32(p->hdr + 12) == ~p->type)
+                nav_media_bytes(p->pos, b, take, p->len);
             p->pos += take;
             p->need -= take;
             b += take;
@@ -351,6 +354,8 @@ static void feed(Parser *p, int dir, BYTE *b, DWORD n)
                "exit to car" icon. */
             if (dir == 0 && p->type == 8 && p->capn >= 4 && p->cap[0] == 3 && !p->cap[1] && !p->cap[2] && !p->cap[3])
                 g_hostui_tick = GetTickCount() | 1;
+            if (dir == 0 && p->type == 2)
+                nav_phone_up(p->capn >= 4 ? rd32(p->cap) : 0);
             conn_on_msg(dir, p->type, p->cap, p->capn, p->len);
             dongle_on_msg(dir, p->type, p->cap, p->capn);
             if (dir == 0)
@@ -431,6 +436,7 @@ BOOL WINAPI DllMain(HANDLE inst, DWORD reason, LPVOID reserved)
     (void)inst; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
         InitializeCriticalSection(&g_tx_cs);
+        nav_bridge_init();
         dev_init();
         QueryPerformanceFrequency(&g_qpf);
     } else if (reason == DLL_PROCESS_DETACH && g_rac_route) {
@@ -469,6 +475,7 @@ __declspec(dllexport) int host_init(void)
     memset(&g_rx, 0, sizeof(g_rx));
     memset(&g_tx, 0, sizeof(g_tx));
     rxf_reset(&g_rxf);
+    nav_host_up(r >= 0);
     dongle_host_up(r >= 0);
     if (g_event)
         g_event("host_init", r, now_us() - t0);
@@ -485,6 +492,7 @@ __declspec(dllexport) int host_close(void)
     drop_queued();
     LeaveCriticalSection(&g_tx_cs);
     conn_session_end("dongle link closed");
+    nav_host_up(FALSE);
     dev_link_down();
     dongle_host_up(FALSE);
     r = r_close();

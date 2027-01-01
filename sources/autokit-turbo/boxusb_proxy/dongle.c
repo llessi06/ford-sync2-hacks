@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include "akt_files.h"
 #include "akt_stick.h"
+#include "nav_bridge.h"
 
 void akb_send_raw(const BYTE *msg, DWORD len);
 
@@ -39,6 +40,7 @@ static DWORD g_t_start;        /* ~AutoKit start; 0 = unknown */
 static DWORD g_t_init;         /* host_init of this attach */
 static DWORD g_seen;           /* timeline phases logged this attach */
 static int g_opens_tx, g_opens_rx;
+static BOOL g_dashboard_checked;
 static char g_json[SETTINGS_MAX + 1];
 static DWORD g_json_n;
 
@@ -90,6 +92,38 @@ static DWORD put_hdr(BYTE *m, DWORD type, DWORD len)
     wr32(m + 8, type);
     wr32(m + 12, ~type);
     return 16;
+}
+
+/* The explicit file overrides the bridge's default DashboardInfo request. */
+static void send_dashboard_info(void)
+{
+    WCHAR path[MAX_PATH];
+    FILE *f;
+    char value[9] = {0}, json[sizeof("{\"DashboardInfo\":0}")];
+    BYTE m[16 + sizeof(json) - 1];
+    size_t n;
+    BOOL valid;
+
+    if (akt_path(GetModuleHandleW(L"libBoxUSB.dll"), path, L"dashboardinfo") &&
+        (f = _wfopen(path, L"rb"))) {
+        n = fread(value, 1, sizeof(value) - 1, f);
+        valid = !ferror(f);
+        fclose(f);
+        if (!valid || !n || n == sizeof(value) - 1 || value[0] < '0' || value[0] > '7' ||
+            strspn(value + 1, " \t\r\n") != n - 1) {
+            dlog("AKD usb dashboardinfo: expected a single digit from 0 to 7");
+            return;
+        }
+    } else {
+        if (!nav_dashboard_enabled())
+            return;
+        value[0] = '5';
+    }
+
+    sprintf(json, "{\"DashboardInfo\":%c}", value[0]);
+    memcpy(m + put_hdr(m, 25, sizeof(json) - 1), json, sizeof(json) - 1);
+    akb_send_raw(m, sizeof(m));
+    dlog("AKD usb dashboardinfo: requested DashboardInfo=%c", value[0]);
 }
 
 static void send_debug_test(DWORD sub)
@@ -285,6 +319,7 @@ void dongle_host_up(BOOL up)
     g_t_init = GetTickCount();
     g_seen = 0;
     g_opens_tx = g_opens_rx = 0;
+    g_dashboard_checked = FALSE;
     g_json_n = 0;
     g_log_enabled = 0;
     g_log_due = g_rxf != 0 && dongle_log_on() ? (g_t_init + LOG_AFTER_INIT_MS) | 1 : 0;
@@ -426,6 +461,10 @@ void dongle_on_msg(int dir, DWORD type, const BYTE *cap, DWORD capn)
         }
         g_json_n = 0;
         break;
+    case 0x2A: /* MediaData: subtype 200 is navigation JSON. */
+        if (capn > 4 && rd32(cap) == 200)
+            phase(10, "first NaviJSON (MediaData subtype 200)");
+        break;
     case T_LOG:
         if (g_log_asked) {
             LogBuf *lb;
@@ -467,6 +506,12 @@ void dongle_on_msg(int dir, DWORD type, const BYTE *cap, DWORD capn)
 /* After each Open reply from the dongle */
 void dongle_open_reply(void)
 {
-    if (g_up && !g_log_enabled && dongle_log_on())
+    if (!g_up)
+        return;
+    if (!g_dashboard_checked) {
+        g_dashboard_checked = TRUE;
+        send_dashboard_info();
+    }
+    if (!g_log_enabled && dongle_log_on())
         enable_log("");
 }

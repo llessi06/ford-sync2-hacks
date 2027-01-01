@@ -45,6 +45,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include "akdiag.h"
+#include "nav_bridge.h"
 
 #define HDR(t, len) { 0x55AA55AAu, (len), (t), ~(DWORD)(t) }
 #define RETRY_MAX 5
@@ -150,6 +151,7 @@ static void do_actions(int a, const BYTE *open, DWORD open_len, const char *mac)
 void conn_session_end(const char *why)
 {
     char msg[96];
+    nav_phone_end();
     if (!g_started || !g_nosess_ev || WaitForSingleObject(g_nosess_ev, 0) == WAIT_OBJECT_0)
         return;
     SetEvent(g_nosess_ev);
@@ -862,6 +864,7 @@ __declspec(dllexport) void akb_close_begin(void)
 {
     DWORD pcm = akb_last_pcm();
     g_closing = TRUE;
+    nav_phone_end();
     if (pcm && GetTickCount() - pcm < 2000 && g_connected) {
         akb_send_command(202);
         say("close: phone media paused", 202);
