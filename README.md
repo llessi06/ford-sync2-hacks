@@ -92,6 +92,11 @@ Then copy the generated payload or ZIP contents to a USB stick:
 cp -r ./stick/* /path/to/usb/
 ```
 
+The [release workflow](.github/workflows/release.yml) builds `sync2hacks-update.zip`
+on pushes to `master` and publishes it to GitHub Releases when a `v*` tag is
+pushed for a commit on `master`. This ZIP updates an existing sync2hacks
+installation through **Apps → Install Applications / Updates**.
+
 ## Install on the vehicle
 
 These steps should preferrably be followed with the engine running.
