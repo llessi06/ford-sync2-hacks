@@ -16,6 +16,7 @@
 #include <string.h>
 #include "akdiag.h"
 #include "akt_devices.h"
+#include "nav_bridge.h"
 
 extern akd_usb_event_fn g_event;
 BOOL akb_app_file(const WCHAR *name, WCHAR *path);
@@ -285,6 +286,7 @@ void dev_on_msg(DWORD type, const BYTE *cap, DWORD capn, DWORD len)
             const char *t = !strcmp(link, "AndroidAuto") ? "Android Auto" : link;
             memcpy(g_cur_mac, mac, sizeof(g_cur_mac));
             copy_bounded(g_cur_type, t, (int)strlen(t), sizeof(g_cur_type));
+            nav_phone_link(link);
             if (g_session)
                 hist_record(g_cur_mac, g_cur_type);
             refresh_extra();

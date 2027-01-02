@@ -133,11 +133,33 @@ static void roundabout(void)
     assert(!instruction->valid);
 }
 
+static void maneuver_and_payload(void)
+{
+    NavBridge bridge;
+    NavInstruction *instruction = &bridge.instruction;
+    NavUpdate update;
+
+    nav_reset(&bridge);
+    receive(&bridge, "{\"NaviManeuverType\":0,\"NaviRemainDistance\":300}\0\0", 0);
+    assert(instruction->valid);
+    assert(instruction->direction == 0x00 && instruction->shape == 0x11);
+    assert(instruction->turn_meters == 300);
+
+    receive(&bridge, "{\"NaviManeuverType\":18,\"NaviRemainDistance\":180}", 100);
+    assert(instruction->valid);
+    assert(instruction->direction == 0xff && instruction->shape == 0x04);
+    assert(instruction->turn_meters == 180);
+
+    assert(nav_parse("{\"NaviManeuverType\":2}\0\0", &update));
+    assert(!nav_parse("{\"NaviManeuverType\":2\0,\"NaviRemainDistance\":100}", &update));
+}
+
 int main(void)
 {
     countdown_and_pair();
     unmatched_and_implausible();
     expiry();
     roundabout();
+    maneuver_and_payload();
     return 0;
 }

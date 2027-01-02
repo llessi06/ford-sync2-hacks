@@ -132,6 +132,14 @@ void nav_phone_up(DWORD type)
     LeaveCriticalSection(&g_lock);
 }
 
+void nav_phone_link(const char *link)
+{
+    EnterCriticalSection(&g_lock);
+    if (link && !strcmp(link, "CarPlay") && !g_carplay)
+        reset_session(g_box.shared != NULL);
+    LeaveCriticalSection(&g_lock);
+}
+
 void nav_phone_end(void)
 {
     EnterCriticalSection(&g_lock);
@@ -147,15 +155,15 @@ void nav_media_bytes(DWORD pos, const BYTE *bytes, DWORD count, DWORD length)
     EnterCriticalSection(&g_lock);
     if (!pos)
         g_media_count = 0;
-    if (!g_carplay || length < 7 || length > sizeof(g_media)
+    if (!g_carplay || length < 7 || length >= sizeof(g_media)
             || pos != g_media_count || pos > length || count > length - pos)
         goto done;
     memcpy(g_media + pos, bytes, count);
     g_media_count += count;
     if (g_media_count != length || memcmp(g_media, "\xC8\0\0\0", 4))
         goto done;
-    if (g_media[length - 1] || memchr(g_media + 4, 0, length - 5)
-            || !nav_parse((const char *)g_media + 4, &update)) {
+    g_media[length] = 0;
+    if (!nav_parse((const char *)g_media + 4, &update)) {
         g_bridge.pending_meters = -1;
         g_bridge.instruction.valid = 0;
         publish(FALSE);

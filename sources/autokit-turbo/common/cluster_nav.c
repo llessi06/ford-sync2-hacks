@@ -15,6 +15,7 @@ void nav_reset(NavBridge *bridge)
 /* Apple CPManeuverType to stock direction/shape pairs. A missing exit angle
    or direction (e.g. generic off-ramp) is not enough to pick an arrow. */
 static const uint8_t symbols[54][2] = {
+    [0] = {0x00, 0x11}, /* no turn / straight ahead */
     [1] = {0x40, 0x03}, /* left */
     [2] = {0xc0, 0x03}, /* right */
     [3] = {0x00, 0x11}, /* straight */
@@ -23,6 +24,7 @@ static const uint8_t symbols[54][2] = {
     [12] = {0x00, 0x15}, /* destination */
     [13] = {0x20, 0x12}, /* keep left */
     [14] = {0xe0, 0x12}, /* keep right */
+    [18] = {0xff, 0x04}, /* U-turn at route start */
     [20] = {0x40, 0x03}, /* left at end */
     [21] = {0xc0, 0x03}, /* right at end */
     [24] = {0x40, 0x15}, /* destination left */
