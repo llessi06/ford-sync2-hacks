@@ -9,12 +9,13 @@ permissions:
   contents: read
 
 env:
-  UPDATE_ARCHIVE: sync2hacks-update.zip
+  PAYLOAD_ARCHIVE: payload.zip
 
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -40,29 +41,58 @@ jobs:
         run: |
           version=2026-04-14-154823
           archive="$RUNNER_TEMP/cegcc.zip"
+
           curl --fail --silent --show-error --location --retry 3 \
             --output "$archive" \
             "https://github.com/brain-hackers/cegcc-build/releases/download/$version/cegcc-x86_64-$version.zip"
+
           echo "3bcc5728ba1cc9c4d8cfabaed5c55650e0eacf2c3cf2b620d5739e99293ebb63  $archive" | sha256sum --check
+
           unzip -q "$archive" -d "$RUNNER_TEMP"
+
           echo "CEGCC_BIN=$RUNNER_TEMP/cegcc/bin" >> "$GITHUB_ENV"
 
-      - name: Build and verify update ZIP
+      - name: Build and verify full payload ZIP
         shell: bash
         run: |
+          set -euo pipefail
+
           bash build.sh
-          python sync2hacks.py build --skip-installer --zip --output "$RUNNER_TEMP/stick" | tee "$RUNNER_TEMP/package.log"
+
+          python sync2hacks.py build \
+            --clean \
+            --zip \
+            --output "$RUNNER_TEMP/stick" \
+            2>&1 | tee "$RUNNER_TEMP/package.log"
+
           if grep -Fq 'payload source missing:' "$RUNNER_TEMP/package.log"; then
-            echo "::error::The update package is missing payload files."
+            echo "::error::The full package is missing payload files."
             exit 1
           fi
+
+          for file in \
+            skeleton_key.dat \
+            sync2hacks/Installer.jpg \
+            sync2hacks/boot_shim.dll \
+            sync2hacks/chooser.exe \
+            sync2hacks/apply.exe \
+            sync2hacks/sync2hacks_svc.exe \
+            sync2hacks/manifest.txt; do
+
+            if ! test -s "$RUNNER_TEMP/stick/$file"; then
+              echo "::error::Missing or empty required payload file: $file"
+              exit 1
+            fi
+          done
+
           unzip -tq "$RUNNER_TEMP/stick.zip"
-          mv "$RUNNER_TEMP/stick.zip" "$UPDATE_ARCHIVE"
+
+          mv "$RUNNER_TEMP/stick.zip" "$PAYLOAD_ARCHIVE"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: sync2hacks-update
-          path: ${{ env.UPDATE_ARCHIVE }}
+          name: sync2hacks-payload
+          path: ${{ env.PAYLOAD_ARCHIVE }}
           if-no-files-found: error
           compression-level: 0
 
@@ -70,13 +100,16 @@ jobs:
     if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
+
     permissions:
       contents: write
+
     concurrency: release-${{ github.ref }}
+
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: sync2hacks-update
+          name: sync2hacks-payload
 
       - name: Publish GitHub Release
         shell: bash
@@ -86,11 +119,12 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           if assets=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'); then
-            if ! grep -Fxq "$UPDATE_ARCHIVE" <<< "$assets"; then
-              gh release upload "$RELEASE_TAG" "$UPDATE_ARCHIVE"
+            if ! grep -Fxq "$PAYLOAD_ARCHIVE" <<< "$assets"; then
+              gh release upload "$RELEASE_TAG" "$PAYLOAD_ARCHIVE"
             fi
           else
-            gh release create "$RELEASE_TAG" "$UPDATE_ARCHIVE" \
-              --verify-tag --generate-notes \
-              --notes 'USB update for existing sync2hacks installations. Open Apps → Install Applications / Updates on SYNC.'
+            gh release create "$RELEASE_TAG" "$PAYLOAD_ARCHIVE" \
+              --verify-tag \
+              --generate-notes \
+              --notes 'USE AT YOUR OWN RISK!!! Complete USB payload for first-time installation and updates of existing sync2hacks installations. Extract the ZIP contents to the root of a FAT32 USB drive.'
           fi
