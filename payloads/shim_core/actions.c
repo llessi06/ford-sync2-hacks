@@ -8,16 +8,27 @@ typedef struct {
 static AppTile g_tiles[MAX_APP_TILES];
 static int g_ntiles;
 
+/* Keep the existing field limits and always leave room for the terminator. */
+static void copy_tile_field(char *dst, size_t capacity, const char *src)
+{
+    size_t len = strlen(src);
+    if (len >= capacity) len = capacity - 1;
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
 static void app_add(const char *name, const char *plugin, const char *icon, int idx)
 {
+    AppTile *tile;
     int i;
     if (g_ntiles >= MAX_APP_TILES) return;
     for (i = 0; i < g_ntiles; i++)
         if (!strcmp(g_tiles[i].name, name) && !strcmp(g_tiles[i].plugin, plugin)) return;
-    strncpy(g_tiles[g_ntiles].name,   name,   63); g_tiles[g_ntiles].name[63] = 0;
-    strncpy(g_tiles[g_ntiles].plugin, plugin, 47); g_tiles[g_ntiles].plugin[47] = 0;
-    strncpy(g_tiles[g_ntiles].icon,   icon,   47); g_tiles[g_ntiles].icon[47] = 0;
-    g_tiles[g_ntiles].index = idx;
+    tile = &g_tiles[g_ntiles];
+    copy_tile_field(tile->name, sizeof(tile->name), name);
+    copy_tile_field(tile->plugin, sizeof(tile->plugin), plugin);
+    copy_tile_field(tile->icon, sizeof(tile->icon), icon);
+    tile->index = idx;
     g_ntiles++;
 }
 

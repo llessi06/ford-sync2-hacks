@@ -52,23 +52,23 @@ FORD, LINCOLN = 0, 2  # InboundDiag.VehicleBrand
 # Files already on the car
 STOCK = {
     "welcome": (
-        ("ford", "Ford", "Ford\DM8\Ford_DM8_Wel_Anim.mp4", FORD),
-        ("lincoln", "Lincoln", "Lincoln\DM8\Linc_DM8_Wel_Anim.mp4", LINCOLN),
-        ("mercury", "Mercury", "Mercury\DM8\Mercury_DM8_Wel_Anim.mp4", None),
-        ("thx", "THX Deep Note", "THX\THX_Deep_Note_3sec.mp4", None),
+        ("ford", "Ford", r"Ford\DM8\Ford_DM8_Wel_Anim.mp4", FORD),
+        ("lincoln", "Lincoln", r"Lincoln\DM8\Linc_DM8_Wel_Anim.mp4", LINCOLN),
+        ("mercury", "Mercury", r"Mercury\DM8\Mercury_DM8_Wel_Anim.mp4", None),
+        ("thx", "THX Deep Note", r"THX\THX_Deep_Note_3sec.mp4", None),
     ),
     "farewell": (
-        ("ford", "Ford", "Ford\DM8\Ford_DM8_Dep_Anim.mp4", FORD),
-        ("lincoln", "Lincoln", "Lincoln\DM8\Linc_DM8_Dep_Anim.mp4", LINCOLN),
-        ("thx", "THX Deep Note", "THX\THX_Deep_Note_3sec.mp4", None),
+        ("ford", "Ford", r"Ford\DM8\Ford_DM8_Dep_Anim.mp4", FORD),
+        ("lincoln", "Lincoln", r"Lincoln\DM8\Linc_DM8_Dep_Anim.mp4", LINCOLN),
+        ("thx", "THX Deep Note", r"THX\THX_Deep_Note_3sec.mp4", None),
     ),
     "door": (
-        ("ford", "Ford", "Ford\DM8\Ford_Door_Open_Anim.mp4", FORD),
-        ("lincoln", "Lincoln", "Lincoln\DM8\Linc_Door_Open_Anim.mp4", LINCOLN),
+        ("ford", "Ford", r"Ford\DM8\Ford_Door_Open_Anim.mp4", FORD),
+        ("lincoln", "Lincoln", r"Lincoln\DM8\Linc_Door_Open_Anim.mp4", LINCOLN),
     ),
     "door_image": (
-        ("ford", "Ford", "Ford\DM8\Ford_DM8_Open_Img.bmp", FORD),
-        ("lincoln", "Lincoln", "Lincoln\DM8\Linc_DM8_Open_Img.bmp", LINCOLN),
+        ("ford", "Ford", r"Ford\DM8\Ford_DM8_Open_Img.bmp", FORD),
+        ("lincoln", "Lincoln", r"Lincoln\DM8\Linc_DM8_Open_Img.bmp", LINCOLN),
     ),
 }
 BRAND = {FORD: "Ford", LINCOLN: "Lincoln"}
